@@ -1,5 +1,7 @@
-import numpy as np
 from collections import defaultdict
+
+import numpy as np
+
 
 class Agent:
 
@@ -11,7 +13,13 @@ class Agent:
         - nA: number of actions available to the agent
         """
         self.nA = nA
+        # A local RandomState retains the original lab's seeded action sequence.
+        self._random = np.random.RandomState()
         self.Q = defaultdict(lambda: np.zeros(self.nA))
+
+    def seed(self, seed):
+        """Restart this agent's exploration stream without resetting its Q table."""
+        self._random.seed(seed)
 
     def select_action(self, state):
         """ Given the state, select an action.
@@ -24,7 +32,7 @@ class Agent:
         =======
         - action: an integer, compatible with the task's action space
         """
-        return np.random.choice(self.nA)
+        return self._random.choice(self.nA)
 
     def step(self, state, action, reward, next_state, done):
         """ Update the agent's knowledge, using the most recently sampled tuple.

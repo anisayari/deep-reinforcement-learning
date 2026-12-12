@@ -35,3 +35,45 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(best, float("-inf"))
         with self.assertRaises(ValueError):
             interact(env, Mock(), 3, 0, verbose=False)
+
+    def test_seed_replays_actions_without_changing_the_global_generator(self):
+        import numpy as np
+        from agent import Agent
+
+        env = Mock(spec=["reset", "step"])
+        env.reset.return_value = (1, {})
+        env.step.return_value = (2, 1, True, False, {})
+        previous = np.random.get_state()
+        self.addCleanup(np.random.set_state, previous)
+        np.random.seed(981)
+        expected = np.random.RandomState(981).random_sample()
+        interact(env, Agent(), 25, 5, seed=3, verbose=False)
+        actions = [args[0][0] for args in env.step.call_args_list]
+        self.assertEqual(np.random.random_sample(), expected)
+        env.step.reset_mock()
+        interact(env, Agent(), 25, 5, seed=3, verbose=False)
+        self.assertEqual([args[0][0] for args in env.step.call_args_list], actions)
+        self.assertEqual(actions, np.random.RandomState(3).choice(6, size=25).tolist())
+
+    def test_legacy_tuple_observation_remains_intact(self):
+        env, agent = Mock(), Mock()
+        env.reset.return_value = (3, 5)
+        env.step.return_value = ((4, 5), -1, True, {})
+        interact(env, agent, 1, 1, verbose=False)
+        agent.select_action.assert_called_once_with((3, 5))
+
+    def test_nonfinite_rewards_do_not_reach_learning_or_the_score(self):
+        for reward in [float("nan"), float("inf"), float("-inf")]:
+            env, agent = Mock(), Mock()
+            env.reset.return_value = 1
+            env.step.return_value = (2, reward, True, {})
+            with self.assertRaises(ValueError):
+                interact(env, agent, 1, 1, verbose=False)
+            agent.step.assert_not_called()
+
+    def test_invalid_seed_and_sizes_fail_before_reset(self):
+        env = Mock()
+        for options in ({"seed": -1}, {"seed": 2**32}, {"window": 2.5}, {"num_episodes": True}):
+            with self.assertRaises(ValueError):
+                interact(env, Mock(), **options, verbose=False)
+        env.reset.assert_not_called()

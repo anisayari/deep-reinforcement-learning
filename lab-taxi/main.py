@@ -1,7 +1,5 @@
 import argparse
 
-import numpy as np
-
 from agent import Agent
 from monitor import interact
 
@@ -28,13 +26,13 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.window <= args.episodes:
         parser.error("Choose a positive window no larger than the episode count")
-    if args.seed is not None:
-        np.random.seed(args.seed)
+    if args.seed is not None and not 0 <= args.seed < 2**32:
+        parser.error("Choose a seed from 0 to 4294967295")
     env = make_taxi()
     try:
         agent = Agent()
         averages, best = interact(env, agent, args.episodes, args.window, args.seed, not args.quiet)
-        print("Completed windows: {}. Best average reward: {}".format(len(averages), best))
+        print(f"Completed windows: {len(averages)}. Best average reward: {best}")
     finally:
         env.close()
 

@@ -12,7 +12,7 @@ python -m unittest -v test_monitor
 python main.py --episodes 10 --window 5 --seed 42 --quiet
 ```
 
-The runner chooses the newest registered Taxi version from v4, v3 and v2. Legacy Gym is supported when Gymnasium is unavailable. The seed initializes the default NumPy policy and the environment. Compare scores using the same environment version. Time limits end episodes through the starter agent’s single `done` flag. Custom windows report full-window means and disable the historical 100-episode early stop.
+The runner chooses the newest registered Taxi version from v4, v3 and v2. Legacy Gym is supported when Gymnasium is unavailable. The seed (0 through 4294967295) initializes the environment and the starter agent’s own random stream, including when you call `interact` directly. Other NumPy code can run in between without changing the seeded actions. Reuse an agent to keep its learned state or create a fresh one to repeat an experiment from scratch. Custom agents can provide a `seed(value)` method for their own exploration policy. Compare scores using the same environment version. Time limits end episodes through the starter agent’s single `done` flag. Custom windows report full-window means and disable the historical 100-episode early stop.
 
 ### Instructions
 
