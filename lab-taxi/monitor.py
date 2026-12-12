@@ -1,64 +1,60 @@
 from collections import deque
-import sys
 import math
-import numpy as np
 
-def interact(env, agent, num_episodes=20000, window=100):
-    """ Monitor agent's performance.
-    
-    Params
-    ======
-    - env: instance of OpenAI Gym's Taxi-v1 environment
-    - agent: instance of class Agent (see Agent.py for details)
-    - num_episodes: number of episodes of agent-environment interaction
-    - window: number of episodes to consider when calculating average rewards
 
-    Returns
-    =======
-    - avg_rewards: deque containing average rewards
-    - best_avg_reward: largest value in the avg_rewards deque
+def interact(env, agent, num_episodes=20000, window=100, seed=None, verbose=True):
+    """Return full-window reward averages and their maximum.
+
+    A time limit ends the episode for the starter Agent's single done flag.
+    If no window is complete, the deque is empty and its maximum is -inf.
     """
-    # initialize average rewards
+    if num_episodes < 1 or window < 1:
+        raise ValueError("num_episodes and window must be positive")
     avg_rewards = deque(maxlen=num_episodes)
-    # initialize best average reward
     best_avg_reward = -math.inf
-    # initialize monitor for most recent rewards
-    samp_rewards = deque(maxlen=window)
-    # for each episode
-    for i_episode in range(1, num_episodes+1):
-        # begin the episode
-        state = env.reset()
-        # initialize the sampled reward
-        samp_reward = 0
+    recent = deque(maxlen=window)
+    total = 0.0
+    for episode in range(1, num_episodes + 1):
+        if episode == 1 and seed is not None:
+            if hasattr(env, "seed"):  # Legacy Gym
+                env.seed(seed)
+                observation = env.reset()
+            else:
+                observation = env.reset(seed=seed)
+        else:
+            observation = env.reset()
+        # Gymnasium returns (observation, info) whereas Gym returned the Taxi state.
+        state = observation[0] if isinstance(observation, tuple) else observation
+        reward_sum = 0.0
         while True:
-            # agent selects an action
             action = agent.select_action(state)
-            # agent performs the selected action
-            next_state, reward, done, _ = env.step(action)
-            # agent performs internal updates based on sampled experience
+            transition = env.step(action)
+            if len(transition) == 5:
+                next_state, reward, terminated, truncated, _ = transition
+                done = terminated or truncated
+            else:
+                next_state, reward, done, _ = transition
             agent.step(state, action, reward, next_state, done)
-            # update the sampled reward
-            samp_reward += reward
-            # update the state (s <- s') to next time step
+            reward_sum += reward
             state = next_state
             if done:
-                # save final sampled reward
-                samp_rewards.append(samp_reward)
                 break
-        if (i_episode >= 100):
-            # get average reward from last 100 episodes
-            avg_reward = np.mean(samp_rewards)
-            # append to deque
-            avg_rewards.append(avg_reward)
-            # update best average reward
-            if avg_reward > best_avg_reward:
-                best_avg_reward = avg_reward
-        # monitor progress
-        print("\rEpisode {}/{} || Best average reward {}".format(i_episode, num_episodes, best_avg_reward), end="")
-        sys.stdout.flush()
-        # check if task is solved (according to OpenAI Gym)
-        if best_avg_reward >= 9.7:
-            print('\nEnvironment solved in {} episodes.'.format(i_episode), end="")
+
+        if len(recent) == window:
+            total -= recent[0]
+        recent.append(reward_sum)
+        total += reward_sum
+        if len(recent) == window:
+            avg_rewards.append(total / window)
+            best_avg_reward = max(best_avg_reward, avg_rewards[-1])
+        if verbose:
+            print("\rEpisode {}/{} || Best average reward {}".format(
+                episode, num_episodes, best_avg_reward), end="", flush=True)
+        # The course's 9.7 benchmark only applies to a 100-episode average.
+        if window == 100 and best_avg_reward >= 9.7:
+            if verbose:
+                print("\nEnvironment solved in {} episodes.".format(episode))
             break
-        if i_episode == num_episodes: print('\n')
+    if verbose:
+        print()
     return avg_rewards, best_avg_reward

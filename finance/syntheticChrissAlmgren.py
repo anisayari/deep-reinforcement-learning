@@ -36,8 +36,12 @@ class MarketEnvironment():
                  num_tr = NUM_N,
                  lambd = LLAMBDA):
         
-        # Set the random seed
-        random.seed(randomSeed)
+        # Interleaved simulations must not change each other's random streams.
+        self.rng = random.Random(randomSeed)
+        if not isinstance(num_tr, (int, np.integer)) or num_tr <= 0:
+            raise ValueError("num_tr must be a positive integer")
+        if not np.isfinite(lqd_time) or lqd_time <= 0 or not np.isfinite(lambd) or lambd < 0:
+            raise ValueError("Use a positive horizon and non-negative risk aversion")
         
         # Initialize the financial parameters so we can access them later
         self.anv = ANNUAL_VOLAT
@@ -59,8 +63,10 @@ class MarketEnvironment():
         # Calculate some Almgren-Chriss parameters
         self.tau = self.liquidation_time / self.num_n 
         self.eta_hat = self.eta - (0.5 * self.gamma * self.tau)
+        if self.eta_hat <= 0:
+            raise ValueError("Use more trading steps to keep adjusted temporary impact positive")
         self.kappa_hat = np.sqrt((self.llambda * self.singleStepVariance) / self.eta_hat)
-        self.kappa = np.arccosh((((self.kappa_hat ** 2) * (self.tau ** 2)) / 2) + 1) / self.tau
+        self.kappa = 2 * np.arcsinh(self.kappa_hat * self.tau / 2) / self.tau
 
         # Set the variables for the initial state
         self.shares_remaining = self.total_shares
@@ -139,7 +145,7 @@ class MarketEnvironment():
             info.price = self.prevImpactedPrice
         else:
             # Calculate the current stock price using arithmetic brownian motion
-            info.price = self.prevImpactedPrice + np.sqrt(self.singleStepVariance * self.tau) * random.normalvariate(0, 1)
+            info.price = self.prevImpactedPrice + np.sqrt(self.singleStepVariance * self.tau) * self.rng.normalvariate(0, 1)
       
         # If we are transacting, the stock price is affected by the number of shares we sell. The price evolves 
         # according to the Almgren and Chriss price dynamics model. 
@@ -233,6 +239,9 @@ class MarketEnvironment():
         ft = 0.5 * self.gamma * (sharesToSell ** 2)        
         st = self.epsilon * sharesToSell        
         tt = self.eta_hat * (sharesToSell ** 2)       
+        if self.kappa == 0:
+            # At zero risk aversion the optimal trades are all equal.
+            return ft + st + tt / self.liquidation_time
         nft = np.tanh(0.5 * self.kappa * self.tau) * (self.tau * np.sinh(2 * self.kappa * self.liquidation_time) \
                                                       + 2 * self.liquidation_time * np.sinh(self.kappa * self.tau))       
         dft = 2 * (self.tau ** 2) * (np.sinh(self.kappa * self.liquidation_time) ** 2)   
@@ -243,6 +252,16 @@ class MarketEnvironment():
     def get_AC_variance(self, sharesToSell):
         # Calculate the variance for the optimal strategy according to equation (20) of the AC paper
         ft = 0.5 * (self.singleStepVariance) * (sharesToSell ** 2)                        
+        if self.kappa == 0:
+            # Sum the squared inventories after each of the N equal trades.
+            n = self.num_n
+            return 2 * ft * self.tau * (n - 1) * (2 * n - 1) / (6 * n)
+        if self.kappa * self.liquidation_time < 1e-3:
+            # Equation (20) subtracts nearly equal terms here. Sum inventories
+            # directly to retain significant digits near the risk-neutral limit.
+            remaining = np.arange(self.num_n) * self.tau
+            fraction = np.sinh(self.kappa * remaining) / np.sinh(self.kappa * self.liquidation_time)
+            return 2 * ft * self.tau * np.dot(fraction, fraction)
         nst  = self.tau * np.sinh(self.kappa * self.liquidation_time) * np.cosh(self.kappa * (self.liquidation_time - self.tau)) \
                - self.liquidation_time * np.sinh(self.kappa * self.tau)        
         dst = (np.sinh(self.kappa * self.liquidation_time) ** 2) * np.sinh(self.kappa * self.tau)        
@@ -261,6 +280,8 @@ class MarketEnvironment():
     
     def get_trade_list(self):
         # Calculate the trade list for the optimal strategy according to equation (18) of the AC paper
+        if self.kappa == 0:
+            return np.full(self.num_n, self.total_shares / self.num_n)
         trade_list = np.zeros(self.num_n)
         ftn = 2 * np.sinh(0.5 * self.kappa * self.tau)
         ftd = np.sinh(self.kappa * self.liquidation_time)
